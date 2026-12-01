@@ -1,0 +1,82 @@
+{
+  "contract_version": "1.0",
+  "owner": "Engineer 1 (Ingestion & ADLS Gen2)",
+  "adls_container": "healthcare-datalake",
+  "adls_paths": {
+    "raw": "raw/{source_pipeline}/dt={date}/{source_pipeline}.csv",
+    "staging": "staging/{source_pipeline}/batch_id={batch_id}/data.csv",
+    "curated": "curated/{source_pipeline}/batch_id={batch_id}/data.parquet",
+    "quarantine": "quarantine/{source_pipeline}/batch_id={batch_id}/rejected.csv"
+  },
+  "staging_metadata_columns": [
+    "source_pipeline",
+    "batch_id",
+    "ingested_at"
+  ],
+  "datasets": {
+    "patients": {
+      "primary_key": "patient_id",
+      "expected_min_rows": 100,
+      "max_rejection_rate": 0.15,
+      "columns": {
+        "patient_id": {"type": "string", "nullable": false, "unique": true},
+        "birth_date": {"type": "date", "format": "%Y-%m-%d", "nullable": false},
+        "age": {"type": "int", "nullable": false, "min": 0, "max": 120},
+        "gender": {"type": "string", "nullable": false, "allowed_values": ["M", "F"]},
+        "first_name": {"type": "string", "nullable": false},
+        "last_name": {"type": "string", "nullable": false},
+        "city": {"type": "string", "nullable": false},
+        "state": {"type": "string", "nullable": false},
+        "healthcare_expenses": {"type": "float", "nullable": false, "min": 0.0, "max": 5000000.0}
+      }
+    },
+    "lab_results": {
+      "primary_key": "lab_id",
+      "foreign_keys": {
+        "patient_id": "curated.patients.patient_id"
+      },
+      "expected_min_rows": 200,
+      "max_rejection_rate": 0.15,
+      "columns": {
+        "lab_id": {"type": "string", "nullable": false, "unique": true},
+        "patient_id": {"type": "string", "nullable": false},
+        "encounter_id": {"type": "string", "nullable": false},
+        "test_date": {"type": "date", "format": "%Y-%m-%d", "nullable": false},
+        "loinc_code": {"type": "string", "nullable": false},
+        "test_name": {"type": "string", "nullable": false},
+        "result_value": {"type": "float", "nullable": false, "min": 0.0, "max": 1000.0},
+        "units": {"type": "string", "nullable": false}
+      },
+      "test_specific_ranges": {
+        "Glucose": {"min": 40.0, "max": 500.0},
+        "Hemoglobin": {"min": 5.0, "max": 22.0},
+        "Heart rate": {"min": 30.0, "max": 220.0},
+        "Systolic Blood Pressure": {"min": 60.0, "max": 250.0},
+        "Diastolic Blood Pressure": {"min": 30.0, "max": 150.0},
+        "Body Mass Index": {"min": 10.0, "max": 80.0},
+        "Total Cholesterol": {"min": 70.0, "max": 500.0},
+        "Creatinine": {"min": 0.2, "max": 15.0}
+      }
+    },
+    "admissions": {
+      "primary_key": "admission_id",
+      "foreign_keys": {
+        "patient_id": "curated.patients.patient_id"
+      },
+      "expected_min_rows": 100,
+      "max_rejection_rate": 0.15,
+      "cross_column_rules": [
+        "discharge_date >= admission_date"
+      ],
+      "columns": {
+        "admission_id": {"type": "string", "nullable": false, "unique": true},
+        "patient_id": {"type": "string", "nullable": false},
+        "admission_date": {"type": "datetime", "format": "%Y-%m-%d %H:%M:%S", "nullable": false},
+        "discharge_date": {"type": "datetime", "format": "%Y-%m-%d %H:%M:%S", "nullable": false},
+        "encounter_class": {"type": "string", "nullable": false},
+        "department_description": {"type": "string", "nullable": false},
+        "total_claim_cost": {"type": "float", "nullable": false, "min": 0.0, "max": 1000000.0}
+      }
+    }
+  }
+}
