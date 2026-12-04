@@ -1,37 +1,32 @@
-# Failure Recovery Walkthrough (E3 + E1)
+﻿# Failure Recovery Walkthrough
 
-Goal: deliberate failure -> Retries -> Failed -> Alert -> fix data -> Clear/Rerun -> Success.
+Goal: deliberate failure -> retries -> failed -> alert -> fix the data -> Clear Task -> success.
 
 ## 0. Prerequisites
-- `docker compose up -d` and all services healthy; Airflow UI at http://localhost:8080 (admin/admin).
-- Healthy baseline: `.\scripts\trigger_batch.ps1` -> all 4 DAGs green, rows in `curated.*`.
+- `docker compose up -d`, all services healthy, Airflow UI at http://localhost:8080.
+- Baseline: trigger `dag_centralized_dq` with `batch_id` = `batch_20261126_normal_001`; all three tasks go green.
 
 ## 1. Inject the failure
-```powershell
-.\scripts\trigger_batch.ps1 -BatchId batch_20261204_breach_002 -Labs breach
-```
-Labs staging now has >25% bad rows (rejection gate is 15%).
+Trigger `dag_centralized_dq` with `batch_id` = `batch_20261126_breach_002`.
+The labs file of that batch has 37.5% rejected records; the allowed maximum for `lab_results` is 25%.
 
-## 2. What you should see
-1. `dag_ingest_*` succeed; the last one triggers `dag_centralized_dq` (run id `dq__<batch_id>`).
-2. `dq_patients` succeeds. `dq_lab_results` raises `DataQualityThresholdExceededError`.
-3. Task goes to **up_for_retry** twice (30 s apart), then **failed**.
-4. `on_failure_callback` -> alert arrives (Slack/Discord/Webhook) and Grafana shows the failed run.
-5. `dq_admissions` still succeeds (independent of labs).
+## 2. Expected behaviour
+1. `dq_patients` and `dq_admissions` succeed.
+2. `dq_lab_results` raises `DataQualityThresholdExceededError`, is retried twice (30 s apart), then ends as **failed** (3 tries in the logs).
+3. `audit.pipeline_runs` has three `FAILED` rows for that batch.
+4. After the last retry `on_failure_callback` sends the alert (needs the observability module from E4).
 
-## 3. Fix
-E1 re-uploads a clean Labs file to `staging/lab_results/batch_id=<same id>/data.csv`
-(re-run the ingestion with `scenario=normal` for the same batch_id).
+## 3. Fix the data
+Replace `staging/lab_results/batch_id=<batch_id>/data.csv` with a clean file (in the local demo: copy the file from `batch_20261126_normal_001`).
 
 ## 4. Recover
-Airflow UI -> `dag_centralized_dq` -> run `dq__<batch_id>` -> select `dq_lab_results` ->
-**Clear** (with downstream). Task re-runs and turns green.
+Airflow UI -> `dag_centralized_dq` -> failed run -> task `dq_lab_results` -> **Clear Task**.
+(CLI alternative: `docker compose exec airflow-scheduler airflow tasks clear dag_centralized_dq -t dq_lab_results -y`)
+Only the failed task re-runs; ingestion is not repeated.
 
-## 5. Verify (E2)
-- No duplicate rows in `curated.lab_results` for that batch.
-- `audit.pipeline_runs` shows the final success.
-- Alert marked Resolved; Grafana updated.
+## 5. Verify
+- `audit.pipeline_runs`: a final `SUCCESS` row for the same batch (rejection rate back to about 17%).
+- `curated.lab_results`: `count(*)` equals `count(DISTINCT lab_id)` (no duplicates; `lab_id` is the primary key).
 
 ## Empty-file scenario
-`.\scripts\trigger_batch.ps1 -BatchId batch_20261204_empty_003 -Admissions empty`
--> `dq_admissions` fails on Row-Count (0 rows) -> same recovery steps.
+Trigger with `batch_id` = `batch_20261126_empty_003`; `dq_admissions` fails on the row-count rule. Same recovery steps.
