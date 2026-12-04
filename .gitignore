@@ -1,0 +1,25 @@
+# Secrets (NEVER commit!)
+.env
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Python caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+
+# IDE / OS
+.vs/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local test outputs & logs
+data/local_datalake/
+data/dq_output/
+logs/
