@@ -1,4 +1,4 @@
-﻿.venv/
+.venv/
 __pycache__/
 *.pyc
 .pytest_cache/
@@ -8,4 +8,7 @@ __pycache__/
 config/airflow.cfg
 logs/
 
-data/
+
+data/local_lake/
+data/dq_output/
+data/raw/
