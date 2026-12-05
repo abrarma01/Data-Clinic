@@ -30,3 +30,17 @@ Only the failed task re-runs; ingestion is not repeated.
 
 ## Empty-file scenario
 Trigger with `batch_id` = `batch_20261126_empty_003`; `dq_admissions` fails on the row-count rule. Same recovery steps.
+
+## Tested end-to-end on Azure (E1 ingestion -> E2 DQ)
+
+1. Trigger the 3 ingestion DAGs with the SAME `batch_id` (e.g. `batch_20261205_breach_003`):
+   patients = `normal`, admissions = `normal`, lab_results = `breach` (trigger lab_results LAST).
+2. The last ingestion triggers `dag_centralized_dq` once (run id `dq__<batch_id>`).
+3. `dq_lab_results` fails 3 times (rejection 37.5% > 25%), the other tasks succeed.
+4. Fix: trigger `dag_ingest_lab_results` again with `scenario=normal` and the same `batch_id`
+   (overwrites the bad staging file on ADLS).
+5. Clear only the failed task: `airflow tasks clear dag_centralized_dq -t dq_lab_results --only-failed -y`
+   (or Clear Task in the UI). It succeeds (rejection 17.2%).
+6. Verify: `audit.pipeline_runs` shows 3 FAILED then SUCCESS; `count(*) = count(DISTINCT lab_id)` in `curated.lab_results`.
+
+Note: use `breach` only on lab_results; on patients it exceeds the 15% limit too.
