@@ -28,8 +28,63 @@ SCENARIOS = ["normal", "breach", "empty"]  # confirm with E1 which ones fault_in
 
 
 # ---------------------------------------------------------------- alerts / retries
+def _push_failed_dq_metrics(context, ti) -> None:
+    """On the FINAL failure of a dq_* task, push a FAILED run to Pushgateway so that
+    Prometheus alerts (PipelineFailed / RejectionRateCritical) and Grafana see it.
+    Source of truth = the audit row E2's runner already wrote for this attempt.
+    Best-effort: never raises."""
+    task_id = getattr(ti, "task_id", "") or ""
+    if not task_id.startswith("dq_"):
+        return
+    source = task_id[len("dq_"):]
+    try:
+        conf = (context.get("dag_run").conf or {}) if context.get("dag_run") else {}
+        batch_id = conf.get("batch_id")
+        exc = context.get("exception")
+        result = {
+            "source_pipeline": source,
+            "batch_id": batch_id,
+            "status": "FAILED",
+            "error_type": type(exc).__name__ if exc else None,
+            "error_message": str(exc) if exc else None,
+        }
+        try:  # enrich with the numbers E2 saved in audit.pipeline_runs
+            from src.dq_engine.router import connect_from_env  # E2
+            conn = connect_from_env()
+            try:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "SELECT total_records, valid_records, rejected_records, rejection_rate, "
+                        "max_rejection_rate, duration_seconds, errors_by_rule "
+                        "FROM audit.pipeline_runs WHERE source_pipeline=%s AND batch_id=%s "
+                        "ORDER BY started_at DESC LIMIT 1", (source, batch_id))
+                    row = cur.fetchone()
+                if row:
+                    keys = ("total_records", "valid_records", "rejected_records", "rejection_rate",
+                            "max_rejection_rate", "duration_seconds", "errors_by_rule")
+                    for k, v in zip(keys, row):
+                        result[k] = float(v) if hasattr(v, "as_tuple") else v
+            finally:
+                conn.close()
+        except Exception as exc2:  # noqa: BLE001
+            log.warning("could not read audit row for failed metrics: %s", exc2)
+
+        from src.observability.metrics import push_dq_metrics  # E4
+        push_dq_metrics(result)
+        log.info("Pushed FAILED metrics for %s / %s", source, batch_id)
+    except Exception:  # noqa: BLE001
+        log.exception("pushing FAILED metrics failed (non-fatal)")
+
+
 def failure_callback(context):
-    """Fires only after all retries are exhausted -> Slack/Discord/Webhook (E4)."""
+    """Runs only after ALL retries are used up: logs the retry count, pushes FAILED
+    metrics (E4 Pushgateway) and sends the alert (Slack/Discord/Webhook via E4)."""
+    ti = context.get("ti") or context.get("task_instance")
+    log.error("Task %s FAILED for good: try_number=%s, configured retries=%s",
+              getattr(ti, "task_id", "?"), getattr(ti, "try_number", "?"), DEFAULT_RETRIES)
+
+    _push_failed_dq_metrics(context, ti)
+
     try:
         from src.observability.alerting import send_failure_alert
     except Exception as exc:  # noqa: BLE001
@@ -41,9 +96,10 @@ def failure_callback(context):
         log.exception("send_failure_alert raised")
 
 
+DEFAULT_RETRIES = 2
 DEFAULT_ARGS = {
     "owner": "e3-airflow",
-    "retries": 2,
+    "retries": DEFAULT_RETRIES,
     "retry_delay": timedelta(seconds=30),
     "on_failure_callback": failure_callback,
 }
@@ -88,7 +144,7 @@ def build_ingestion_dag(source: str) -> DAG:
         """True only for the LAST source to finish -> DQ runs once per batch."""
         batch_id, _ = resolve_batch(context)
         missing = [s for s in SOURCES
-                   if Variable.get(_gate_key(batch_id, s), default=None) != "done"]
+                   if Variable.get(_gate_key(batch_id, s), None) != "done"]
         if missing:
             log.info("Waiting for %s before DQ (%s)", missing, batch_id)
         return not missing
