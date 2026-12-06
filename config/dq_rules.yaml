@@ -1,0 +1,112 @@
+# =====================================================================
+# config/dq_rules.yaml                                         [Owner: E2]
+# Declarative, config-driven rules for the Centralized DQ Engine.
+#
+# The SIX checks (all driven from this file):
+#   1. Nulls              -> columns.<col>.required: true        (failed_rule: null_check)
+#   2. Duplicates         -> unique:                              (failed_rule: duplicate_check)
+#   3. Schema / Types     -> columns.<col>.type / allowed         (failed_rule: schema_check)
+#   4. Row Count          -> row_count.min_rows  (FAILS THE BATCH) (error: EmptyBatchError)
+#   5. Referential Integ. -> referential: (vs curated.<table>)    (failed_rule: referential_integrity)
+#   6. Medical Ranges     -> ranges: + date_order:                (failed_rule: range_check)
+#
+# Threshold gate: if rejected/total > max_rejection_rate the whole batch FAILS
+# (DataQualityThresholdExceededError) and NOTHING is loaded into curated.
+#
+# Adding a new source pipeline = add one block under `sources:` (no Python).
+# A curated.<table> is auto-created from `columns` if it does not exist yet.
+# =====================================================================
+
+defaults:
+  max_rejection_rate: 0.15          # <= 15% rejected -> pass the clean rows, quarantine the rest
+  min_rows: 1                       # 0 rows -> fail the batch
+  quarantine_on_breach: true        # still record rejected rows when the batch fails (forensics)
+  staging_path: "staging/{source}/batch_id={batch_id}/data.csv"       # contract #1 with E1
+  curated_path: "curated/{source}/batch_id={batch_id}/data.csv"
+  quarantine_path: "quarantine/{source}/batch_id={batch_id}/rejected.csv"
+  # Mandatory tracking columns added by E1's ingestion pipelines (contract #1)
+  metadata_columns:
+    source_pipeline: {type: string,   required: true}
+    batch_id:        {type: string,   required: true}
+    ingested_at:     {type: datetime, required: true}
+
+sources:
+
+  # ------------------------------------------------------------------
+  patients:
+    curated_table: curated.patients
+    primary_key: patient_id
+    max_rejection_rate: 0.15        # Parent table threshold: 15%
+    columns:
+      patient_id:          {type: string, required: true}
+      birth_date:          {type: date,   required: true}
+      age:                 {type: int,    required: true}
+      gender:              {type: string, required: true, allowed: [M, F]}
+      first_name:          {type: string, required: true}
+      last_name:           {type: string, required: true}
+      city:                {type: string}
+      state:               {type: string}
+      healthcare_expenses: {type: float,  required: true}
+    unique:
+      - [patient_id]
+    ranges:
+      - {column: age, min: 0, max: 120, description: "Age must be 0-120"}
+      - {column: birth_date, min: "1900-01-01", max: today, description: "Birth date between 1900 and today"}
+      - {column: healthcare_expenses, min: 0, max: 5000000, description: "Expenses must be 0 - 5,000,000"}
+
+  # ------------------------------------------------------------------
+  lab_results:
+    curated_table: curated.lab_results
+    primary_key: lab_id
+    max_rejection_rate: 0.25        # Child table threshold (direct faults + cascading FK orphans from quarantined patients; breach ~37% still fails!)
+    columns:
+      lab_id:       {type: string, required: true}
+      patient_id:   {type: string, required: true}
+      encounter_id: {type: string}
+      test_date:    {type: date,   required: true}
+      loinc_code:   {type: string}
+      test_name:    {type: string, required: true}
+      result_value: {type: float,  required: true}
+      units:        {type: string, required: true}
+    unique:
+      - [lab_id]
+    referential:
+      - {column: patient_id, ref_table: curated.patients, ref_column: patient_id}
+    ranges:
+      - column: result_value
+        group_by: test_name
+        description: "Medical plausibility range per test (aligned 100% with E1 schemas.json)"
+        groups:
+          Glucose:                  {min: 40,  max: 500}
+          Hemoglobin:               {min: 5,   max: 22}
+          Systolic Blood Pressure:  {min: 60,  max: 250}
+          Diastolic Blood Pressure: {min: 30,  max: 150}
+          Heart rate:               {min: 30,  max: 220}
+          Body Mass Index:          {min: 10,  max: 80}
+          Creatinine:               {min: 0.2, max: 15}
+          Total Cholesterol:        {min: 70,  max: 500}
+      - {column: test_date, min: "1900-01-01", max: today}
+
+  # ------------------------------------------------------------------
+  admissions:
+    curated_table: curated.admissions
+    primary_key: admission_id
+    max_rejection_rate: 0.25        # Child table threshold (direct faults + cascading FK orphans; breach & empty still fail!)
+    columns:
+      admission_id:           {type: string,   required: true}
+      patient_id:             {type: string,   required: true}
+      admission_date:         {type: datetime, required: true}
+      discharge_date:         {type: datetime, required: true}
+      encounter_class:        {type: string,   required: true, allowed: [wellness, ambulatory, outpatient, emergency, urgentcare, inpatient]}
+      department_description: {type: string,   required: true}
+      total_claim_cost:       {type: float,    required: true}
+    unique:
+      - [admission_id]
+    referential:
+      - {column: patient_id, ref_table: curated.patients, ref_column: patient_id}
+    ranges:
+      - {column: total_claim_cost, min: 0, max: 1000000, description: "Claim cost must be 0 - 1,000,000"}
+      - {column: admission_date, min: "1900-01-01", max: today}
+    date_order:
+      - {earlier: admission_date, later: discharge_date, allow_equal: true,
+         description: "discharge_date must be >= admission_date"}
