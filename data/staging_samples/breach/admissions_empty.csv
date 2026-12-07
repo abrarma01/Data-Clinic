@@ -1,0 +1,1 @@
+admission_id,patient_id,admission_date,discharge_date,encounter_class,department_description,total_claim_cost,source_pipeline,batch_id,ingested_at
