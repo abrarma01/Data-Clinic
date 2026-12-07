@@ -17,13 +17,12 @@ jobs:
           POSTGRES_USER: dq_user
           POSTGRES_PASSWORD: dq_pass
           POSTGRES_DB: healthcare_dq
-        ports:
-          - 5432:5432
+        ports: ["5432:5432"]
         options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
+          --health-cmd "pg_isready -U dq_user"
+          --health-interval 5s
           --health-timeout 5s
-          --health-retries 5
+          --health-retries 10
 
     steps:
       - name: Checkout repository
@@ -39,7 +38,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Run full Centralized DQ Engine test suite (including live PostgreSQL E2E)
+      - name: Run Centralized DQ Engine test suite
         env:
           DQ_TEST_PG_DSN: postgresql://dq_user:dq_pass@localhost:5432/healthcare_dq
         run: pytest -v
