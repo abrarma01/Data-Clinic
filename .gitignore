@@ -1,17 +1,26 @@
-.venv/
-__pycache__/
-*.pyc
-.pytest_cache/
-
+# Secrets (NEVER commit!)
 .env
 
-config/airflow.cfg
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Python caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+
+# IDE / OS
+.vs/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local test outputs & logs
+data/local_datalake/
+data/dq_output/
 logs/
-
-
-data/local_lake/
-data/dq_output/
-data/raw/
-
-data/local_lake/
-data/dq_output/
+config/airflow.cfg
