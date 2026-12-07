@@ -1,0 +1,44 @@
+groups:
+- name: dq_observability_alerts
+  rules:
+  - alert: PipelineFailed
+    expr: pipeline_status == 0
+    for: 0m
+    labels:
+      severity: critical
+    annotations:
+      summary: Pipeline {{ $labels.pipeline }} FAILED
+      description: Data pipeline '{{ $labels.pipeline }}' (stage={{ $labels.stage
+        }}) reported status=0 (FAILED). Check Airflow logs and quarantine.rejected_records
+        immediately.
+  - alert: RejectionRateWarning
+    expr: (pipeline_rejection_rate{pipeline=~"lab_results|admissions"} > 15 and pipeline_rejection_rate{pipeline=~"lab_results|admissions"}
+      <= 25) and on(pipeline) (pipeline_processed_rows{stage="dq"} > 0)
+    for: 15s
+    labels:
+      severity: warning
+    annotations:
+      summary: Elevated rejection rate on pipeline {{ $labels.pipeline }} ({{ printf
+        "%.2f" $value }}%)
+      description: Pipeline '{{ $labels.pipeline }}' rejection rate is {{ printf "%.2f"
+        $value }}% (between 15% warning and 25% critical threshold).
+  - alert: RejectionRateCritical
+    expr: ((pipeline_rejection_rate{pipeline="patients"} > 15) or (pipeline_rejection_rate{pipeline=~"lab_results|admissions"}
+      > 25)) and on(pipeline) (pipeline_processed_rows{stage="dq"} > 0)
+    for: 0m
+    labels:
+      severity: critical
+    annotations:
+      summary: CRITICAL rejection rate breach on pipeline {{ $labels.pipeline }} ({{
+        printf "%.2f" $value }}%)
+      description: Pipeline {{ $labels.pipeline }} exceeded its source-specific rejection
+        limit ({{ printf "%.2f" $value }}%). Check the DQ run.
+  - alert: ZeroProcessedRows
+    expr: pipeline_processed_rows{stage="dq"} == 0
+    for: 0m
+    labels:
+      severity: critical
+    annotations:
+      summary: Empty batch (0 rows) detected on pipeline {{ $labels.pipeline }}
+      description: Pipeline {{ $labels.pipeline }} reported zero processed rows. Check
+        the DQ run and source file.
