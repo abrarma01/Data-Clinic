@@ -1,0 +1,44 @@
+name: Data Quality Engine CI
+
+on:
+  push:
+    branches: [main, dev, "feature/**"]
+  pull_request:
+    branches: [main, dev]
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: dq_user
+          POSTGRES_PASSWORD: dq_pass
+          POSTGRES_DB: healthcare_dq
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U dq_user"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run Centralized DQ Engine test suite
+        env:
+          DQ_TEST_PG_DSN: postgresql://dq_user:dq_pass@localhost:5432/healthcare_dq
+        run: pytest -v

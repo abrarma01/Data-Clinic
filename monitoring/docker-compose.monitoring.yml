@@ -1,0 +1,56 @@
+services:
+  pushgateway:
+    image: prom/pushgateway:latest
+    container_name: pushgateway
+    ports:
+      - "9091:9091"
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
+    depends_on:
+      - pushgateway
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    ports:
+      - "3001:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env}
+      DW_POSTGRES_PASSWORD: ${DW_POSTGRES_PASSWORD:?Set DW_POSTGRES_PASSWORD in .env}
+      DW_POSTGRES_USER: ${DW_POSTGRES_USER:-dq_user}
+      DW_POSTGRES_DB: ${DW_POSTGRES_DB:-healthcare_dq}
+    volumes:
+      - grafana-storage:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
+  postgres-dw:
+    image: postgres:16
+    profiles:
+      - database
+    environment:
+      POSTGRES_USER: ${DW_POSTGRES_USER:-dq_user}
+      POSTGRES_PASSWORD: ${DW_POSTGRES_PASSWORD:?Set DW_POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${DW_POSTGRES_DB:-healthcare_dq}
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres-dw-volume:/var/lib/postgresql/data
+      - ../sql/init_schemas.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+
+volumes:
+  grafana-storage:
+  postgres-dw-volume:

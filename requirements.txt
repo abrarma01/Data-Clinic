@@ -1,0 +1,9 @@
+# [Shared] - E2 owns the DQ-engine / test lines; E1, E3, E4 append theirs.
+pandas>=2.1
+pyyaml>=6.0
+psycopg2-binary>=2.9        # E2: PostgreSQL driver (DB-API)
+pytest>=7.4                 # E2: tests
+azure-storage-file-datalake>=12.14   # E1/E2: ADLS Gen2
+python-dotenv>=1.0          # E1
+prometheus-client>=0.19     # E4
+requests>=2.31              # E4

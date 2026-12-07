@@ -1,0 +1,177 @@
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: DQ monitoring
+    folder: Data Quality Platform
+    interval: 30s
+
+    rules:
+      - uid: dq-pipeline-failed
+        title: Pipeline failed
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: pipeline_status == bool 0
+              instant: true
+              range: false
+              datasource:
+                type: prometheus
+                uid: prometheus
+
+          - refId: B
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              datasource:
+                type: __expr__
+                uid: __expr__
+              conditions:
+                - evaluator:
+                    type: gt
+                    params:
+                      - 0.5
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - B
+                  reducer:
+                    type: last
+                    params: []
+                  type: query
+
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        annotations:
+          summary: "Pipeline failed - inspect source pipeline and stage"
+        labels:
+          severity: critical
+        isPaused: false
+
+      - uid: dq-rejection-breach
+        title: Rejection threshold breach
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: >-
+                (
+                  (pipeline_rejection_rate{pipeline="patients"} > bool 15)
+                  or
+                  (pipeline_rejection_rate{pipeline=~"lab_results|admissions"} > bool 25)
+                )
+                and on(pipeline)
+                (pipeline_processed_rows{stage="dq"} > 0)
+              instant: true
+              range: false
+              datasource:
+                type: prometheus
+                uid: prometheus
+
+          - refId: B
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              datasource:
+                type: __expr__
+                uid: __expr__
+              conditions:
+                - evaluator:
+                    type: gt
+                    params:
+                      - 0.5
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - B
+                  reducer:
+                    type: last
+                    params: []
+                  type: query
+
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        annotations:
+          summary: "Rejection threshold breach - inspect source pipeline and stage"
+        labels:
+          severity: critical
+        isPaused: false
+
+      - uid: dq-zero-rows
+        title: Zero processed rows
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: pipeline_processed_rows{stage="dq"} == bool 0
+              instant: true
+              range: false
+              datasource:
+                type: prometheus
+                uid: prometheus
+
+          - refId: B
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              datasource:
+                type: __expr__
+                uid: __expr__
+              conditions:
+                - evaluator:
+                    type: gt
+                    params:
+                      - 0.5
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - B
+                  reducer:
+                    type: last
+                    params: []
+                  type: query
+
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        annotations:
+          summary: "Zero processed rows - inspect source pipeline and stage"
+        labels:
+          severity: critical
+        isPaused: false
